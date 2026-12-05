@@ -58,7 +58,14 @@ def _cmd_plan(args: argparse.Namespace) -> int:
         min_keep=args.min_keep,
         allocation=args.allocation,
         saliency_prior=args.prior,
+        criterion=args.criterion,
     )
+    if args.uniform:
+        cfg.allocation, cfg.protect_layers = "uniform", ""
+        n = len(arch.moe_layers)
+        if cfg.total_keep % n:
+            cfg.total_keep = (cfg.total_keep // n) * n
+            print(f"--uniform: total rounded down to {cfg.total_keep} ({cfg.total_keep // n} per layer)")
     plan = plan_pruning(stats, cfg, layer_ids=arch.moe_layers, top_k=arch.top_k)
     save_plan(plan, args.out)
     counts = list(plan["counts"].values())
@@ -105,6 +112,80 @@ def _cmd_kld(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_quant_args(args: argparse.Namespace) -> int:
+    from pathlib import Path
+
+    from .quantize import build_quant_args
+    from .recipe import load_recipe
+
+    qa = build_quant_args(load_recipe(args.recipe), has_imatrix=bool(args.imatrix))
+    Path(args.types_out).write_text(qa.tensor_type_file())
+    for w in qa.warnings:
+        print(f"warning: {w}", file=sys.stderr)
+    print(qa.command(args.src, args.dst, args.types_out, args.imatrix, binary=args.bin, threads=args.threads))
+    return 0
+
+
+def _cmd_jmmlu(args: argparse.Namespace) -> int:
+    import glob
+    from pathlib import Path
+
+    from .eval.mcq import csv_to_jsonl
+
+    files = sorted(glob.glob(str(Path(args.csv_dir) / "**" / "*.csv"), recursive=True))
+    if not files:
+        print(f"no CSV files under {args.csv_dir}", file=sys.stderr)
+        return 1
+    Path(args.out).unlink(missing_ok=True)
+    n = 0
+    for f in files:
+        n += csv_to_jsonl(f, args.out, has_header=args.header,
+                          question_col=args.q_col, choice_cols=tuple(args.choice_cols), answer_col=args.answer_col)
+    print(f"wrote {n} items from {len(files)} files to {args.out}")
+    print("check the first item looks right:", Path(args.out).read_text(encoding="utf-8").splitlines()[0][:300])
+    return 0
+
+
+def _cmd_prune(args: argparse.Namespace) -> int:
+    from .surgery import DEFAULT_LAYER_REGEX, prune_checkpoint
+
+    r = prune_checkpoint(args.src, args.dst, args.plan, n_experts=args.n_experts,
+                         layer_regex=args.layer_regex or DEFAULT_LAYER_REGEX, dry_run=args.dry_run)
+    if args.dry_run:
+        print(json.dumps(r, indent=2))
+    return 0
+
+
+def _cmd_stats_import(args: argparse.Namespace) -> int:
+    import numpy as np
+
+    from .profiler.frst import merge_frst
+
+    st, meta = merge_frst(args.frst)
+    st.save(args.out)
+    print(f"wrote {args.out}: {meta['arch']}, {st.n_layers} MoE layers x {st.n_experts} experts, "
+          f"domains {st.domains}, norms={'yes' if meta['with_norms'] else 'no (gate-only REAP)'}")
+    for d in st.domains:
+        tok = st.tokens[st.domains.index(d)].max()
+        f = st.frequency(d)
+        used = (f > 0).sum(axis=1)
+        print(f"  {d}: {tok:,.0f} tokens; experts ever routed per layer: min {used.min()}, mean {used.mean():.1f}")
+    if len(st.domains) > 1:
+        print("  routing-distribution overlap between domains (mean over layers, 1 = identical):")
+        for i, a in enumerate(st.domains):
+            for b in st.domains[i + 1:]:
+                ov = np.minimum(st.frequency(a), st.frequency(b)).sum(axis=1).mean()
+                print(f"    {a} vs {b}: {ov:.3f}")
+    return 0
+
+
+def _cmd_prune_gguf(args: argparse.Namespace) -> int:
+    from .surgery_gguf import prune_gguf
+
+    print(json.dumps(prune_gguf(args.src, args.dst, args.plan), indent=2))
+    return 0
+
+
 def _cmd_calib(args: argparse.Namespace) -> int:
     from .calib.build import build_calibration
 
@@ -141,6 +222,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--min-keep", type=int, default=64)
     s.add_argument("--allocation", choices=["uniform", "entropy", "global"], default="entropy")
     s.add_argument("--prior", type=float, default=32.0, help="REAP shrinkage pseudo-count")
+    s.add_argument("--criterion", choices=["reap", "mass"], default="reap")
+    s.add_argument("--uniform", action="store_true",
+                   help="same expert count in every layer (required by stock llama.cpp); ignores --protect")
     s.add_argument("--out", required=True)
     s.set_defaults(fn=_cmd_plan)
 
@@ -169,6 +253,45 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--text", required=True, help="evaluation text (same as used for the base logits)")
     s.add_argument("extra", nargs="*", help="extra args passed to llama-perplexity after --")
     s.set_defaults(fn=_cmd_kld)
+
+    s = sub.add_parser("quant-args", help="llama-quantize --tensor-type-file + command for a recipe")
+    s.add_argument("recipe")
+    s.add_argument("--src", default="ergo-bf16.gguf", help="input GGUF (BF16/F16 or MXFP4-converted)")
+    s.add_argument("--dst", default="out.gguf")
+    s.add_argument("--imatrix", help="importance matrix file (strongly recommended for IQ/Q2 types)")
+    s.add_argument("--types-out", default="tensor-types.txt")
+    s.add_argument("--bin", default="llama-quantize")
+    s.add_argument("--threads", type=int)
+    s.set_defaults(fn=_cmd_quant_args)
+
+    s = sub.add_parser("jmmlu", help="convert JMMLU-style CSV files to the MCQ JSONL format")
+    s.add_argument("csv_dir")
+    s.add_argument("--out", default="data/jmmlu.jsonl")
+    s.add_argument("--header", action="store_true", help="CSV files have a header row")
+    s.add_argument("--q-col", type=int, default=0)
+    s.add_argument("--choice-cols", type=int, nargs="+", default=[1, 2, 3, 4])
+    s.add_argument("--answer-col", type=int, default=5)
+    s.set_defaults(fn=_cmd_jmmlu)
+
+    s = sub.add_parser("prune", help="drop routed experts from a safetensors checkpoint following a plan")
+    s.add_argument("src", help="checkpoint directory (original MXFP4/BF16 or HF format)")
+    s.add_argument("dst", help="output directory")
+    s.add_argument("--plan", required=True, help="plan JSON from `furoshiki plan`")
+    s.add_argument("--n-experts", type=int, default=256)
+    s.add_argument("--layer-regex", help="regex with one group capturing the layer id of MoE FFN tensors")
+    s.add_argument("--dry-run", action="store_true", help="only report sizes")
+    s.set_defaults(fn=_cmd_prune)
+
+    s = sub.add_parser("stats-import", help="convert furoshiki-route-dump output (.frst) to routing stats (.npz)")
+    s.add_argument("frst", nargs="+", help="one or more .frst files to merge")
+    s.add_argument("--out", required=True)
+    s.set_defaults(fn=_cmd_stats_import)
+
+    s = sub.add_parser("prune-gguf", help="drop routed experts from a GGUF (uniform plans; stock llama.cpp)")
+    s.add_argument("src")
+    s.add_argument("dst")
+    s.add_argument("--plan", required=True)
+    s.set_defaults(fn=_cmd_prune_gguf)
 
     s = sub.add_parser("calib", help="build a domain-tagged calibration set (ja/code/en)")
     s.add_argument("config", help="mix YAML, e.g. furoshiki/calib/mix-ja-default.yaml")

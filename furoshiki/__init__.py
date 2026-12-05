@@ -4,4 +4,4 @@ Wrap a trillion-parameter model small enough to carry home,
 without dropping the language you actually use.
 """
 
-__version__ = "0.0.1"
+__version__ = "0.1.0"

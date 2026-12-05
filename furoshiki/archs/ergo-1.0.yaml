@@ -1,34 +1,35 @@
 # Amazon Ergo 1.0 (Amazon-FMR/Ergo), as published 2026-12-01.
 #
-# Sources: Hugging Face config.json summary, Amazon model card, SGLang notes.
-# Fields marked "inferred" are not stated in config.json directly; they are
-# chosen so the parameter count reproduces the published totals
-# (~1.1T total / ~55B active, MXFP4 checkpoint 626 GB). See docs/design.md.
+# Verified against transformers/models/ergo (modeling_ergo.py, configuration_ergo.py)
+# and llama.cpp (src/models/ergo.cpp, conversion/ergo.py) on 2026-12-05.
+# See docs/design.md for the details that matter for compression.
 
 name: ergo-1.0
 hf_repo: Amazon-FMR/Ergo
 n_layers: 64
-dense_layers: [0]          # layer 0 is a dense FFN block; layers 1..63 are MoE
+dense_layers: [0]          # num_dense_blocks = 1; layers 1..63 are MoE
 hidden: 8192
 vocab: 262144
-tied_embeddings: false
+tied_embeddings: false     # embed_tokens and lm_head are separate (embed kept in FP32)
 
 attention:
   n_q_heads: 64
   n_kv_heads: 8
   head_dim: 128
-  global_every: 4          # 16 global (NoPE) layers, 48 local (RoPE) layers
-  local_window: 512
+  global_every: 4          # layer i is global iff (i + 1) % 4 == 0 -> 3, 7, ..., 63 (NoPE)
+  local_window: 512        # other 48 layers: sliding window + RoPE (theta 1e6)
 
 dense_ffn:
   intermediate: 32768
-  gated: false             # inferred
+  gated: false             # verified: up/down + relu^2
 
 moe:
   n_experts: 256
   top_k: 8
   expert_intermediate: 4096
-  expert_gated: false      # inferred: experts carry up/down only (no gate proj)
+  expert_gated: false      # verified: up/down + relu^2, then a per-expert RMSNorm
+  expert_output_norm: true # verified: post_expert_norm weight [n_experts, hidden]
   shared_intermediate: 8192
-  shared_gated: false      # inferred
-  routing: sigmoid_topk    # DeepSeek-style bias-corrected selection
+  shared_gated: false      # verified: up/down + relu^2 + RMSNorm
+  routing: sigmoid_topk    # sigmoid scores; e_score_correction_bias for selection only;
+  routed_scaling_factor: 2.8284271247461903   # sqrt(8); weights renormalised over top-k

@@ -32,6 +32,8 @@ class Arch:
     shared_intermediate: int
     shared_gated: bool
     hf_repo: str = ""
+    expert_output_norm: bool = False
+    routed_scaling_factor: float = 1.0
     extra: dict = field(default_factory=dict)
 
     # ---- layer bookkeeping -------------------------------------------------
@@ -40,10 +42,14 @@ class Arch:
         return [i for i in range(self.n_layers) if i not in self.dense_layers]
 
     @property
-    def n_global_layers(self) -> int:
+    def global_layers(self) -> list[int]:
         if self.global_every <= 0:
-            return self.n_layers
-        return self.n_layers // self.global_every
+            return list(range(self.n_layers))
+        return [i for i in range(self.n_layers) if (i + 1) % self.global_every == 0]
+
+    @property
+    def n_global_layers(self) -> int:
+        return len(self.global_layers)
 
     @property
     def n_local_layers(self) -> int:
@@ -83,12 +89,12 @@ class Arch:
 
     @property
     def router_params_per_layer(self) -> int:
-        return self.hidden * self.n_experts
+        return self.hidden * self.n_experts + self.n_experts  # weight + selection bias
 
     @property
     def norm_params_per_layer(self) -> int:
-        # attn norm, ffn norm, expert-output norm (approximate; negligible)
-        return 3 * self.hidden
+        # 4 block norms + 2 residual gates + q/k norms (+ shared-expert norm on MoE layers, added below)
+        return 6 * self.hidden + 2 * self.head_dim
 
     def param_breakdown(self, experts_per_layer: list[int] | None = None) -> dict[str, float]:
         """Parameter count by tensor class.
@@ -112,7 +118,8 @@ class Arch:
             "experts_up": self.expert_up_params * total_experts,
             "experts_down": self.expert_down_params * total_experts,
             "router": self.router_params_per_layer * n_moe,
-            "norms": self.norm_params_per_layer * self.n_layers + self.hidden,
+            "expert_norm": (self.hidden * total_experts) if self.expert_output_norm else 0,
+            "norms": self.norm_params_per_layer * self.n_layers + self.hidden * n_moe + self.hidden,
         }
 
     def total_params(self, experts_per_layer: list[int] | None = None) -> float:
@@ -174,5 +181,7 @@ def load_arch(name_or_path: str) -> Arch:
         expert_gated=m.get("expert_gated", True),
         shared_intermediate=m.get("shared_intermediate", 0),
         shared_gated=m.get("shared_gated", True),
+        expert_output_norm=m.get("expert_output_norm", False),
+        routed_scaling_factor=float(m.get("routed_scaling_factor", 1.0)),
         extra={k: v for k, v in m.items() if k == "routing"},
     )

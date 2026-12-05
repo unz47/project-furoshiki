@@ -24,13 +24,13 @@ import re
 import subprocess
 
 _PATTERNS = {
-    "ppl_candidate": r"Mean\s+PPL\(Q\)\s*:\s*([\d.]+)",
-    "ppl_base": r"Mean\s+PPL\(base\)\s*:\s*([\d.]+)",
-    "kld_mean": r"Mean\s+KLD:\s*([\d.]+)",
-    "kld_p99": r"99\.0%\s+KLD:\s*([\d.]+)",
-    "kld_max": r"Maximum\s+KLD:\s*([\d.]+)",
-    "top1_agreement_pct": r"Same\s+top\s+p:\s*([\d.]+)",
-    "rms_delta_p_pct": r"RMS\s+Δp\s*:\s*([\d.]+)",
+    "ppl_candidate": r"Mean\s+PPL\(Q\)\s*:\s*(-?[\d.]+)",
+    "ppl_base": r"Mean\s+PPL\(base\)\s*:\s*(-?[\d.]+)",
+    "kld_mean": r"Mean\s+KLD:\s*(-?[\d.]+)",
+    "kld_p99": r"99\.0%\s+KLD:\s*(-?[\d.]+)",
+    "kld_max": r"Maximum\s+KLD:\s*(-?[\d.]+)",
+    "top1_agreement_pct": r"Same\s+top\s+p:\s*(-?[\d.]+)",
+    "rms_delta_p_pct": r"RMS\s+Δp\s*:\s*(-?[\d.]+)",
 }
 
 

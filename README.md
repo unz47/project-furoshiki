@@ -5,8 +5,9 @@ Wrap a trillion-parameter model small enough to carry home, without dropping the
 
 [日本語 README](README.ja.md)
 
-> Status: **v0.0.1, pre-alpha.** Planning tools and the evaluation harness work and are tested.
-> No compressed weights have been released yet. Every number below is an estimate unless it says "measured".
+> Status: **v0.1.0, pre-alpha.** The full toolchain works end to end on a tiny random Ergo with real
+> llama.cpp binaries (CI: `e2e`). No compressed Ergo weights have been released yet; every number below
+> is an estimate unless it says "measured". Step-by-step guide (Japanese): [docs/RUNBOOK.ja.md](docs/RUNBOOK.ja.md).
 
 ## Why
 
@@ -30,14 +31,19 @@ on a machine with **~200 GB of RAM**.
 |---|---|---|---|---|
 | `furoshiki-ja-s` | 9,000 / 16,128 | 183 GB | 200 GB RAM, no GPU, 64K ctx | 3.3 tok/s (10 with a GPU for non-expert weights) |
 | `furoshiki-ja-m` | 10,600 / 16,128 | 211 GB | 200 GB RAM + 32 GB VRAM, 128K ctx | ~10 tok/s |
-| `furoshiki-ja-hc` | all 16,128 | 338 GB on NVMe | 200 GB RAM keeps ~51% of expert bytes hot | depends on cache hit rate |
+| `furoshiki-ja-hc` | all 16,128 | 339 GB on NVMe | 200 GB RAM keeps ~51% of expert bytes hot | depends on cache hit rate |
+| `furoshiki-ja-s-uniform` | 142 × 63 = 8,946 | 180 GB | as S, loads in **stock llama.cpp** | as S |
+| `furoshiki-ja-m-uniform` | 168 × 63 = 10,584 | 210 GB | as M, loads in **stock llama.cpp** | as M |
+
+S and M protect the first/last layers and keep a different number of experts per layer, which needs a loader
+with per-layer expert counts; the `-uniform` tiers work with llama.cpp today.
 
 \* Memory-bandwidth upper bound from `furoshiki budget`, not a benchmark. One finding from the size model:
 about **18 GB of the ~27 GB read per token is non-expert weight** (attention, shared experts, the 262K-vocab
 output head). On a RAM-bound box, putting those on even a modest GPU matters more than another bit of expert precision.
 
-The size model reproduces published checkpoints within 1% (BF16 2,211 vs 2,216 GB; official MXFP4 621 vs 626 GB;
-a third-party 2-bit prune 206 vs 207 GB). See `tests/test_budget.py`.
+Architecture details are verified against the transformers and llama.cpp Ergo implementations; the size model
+reproduces the published BF16 and MXFP4 checkpoints within 0.05%. See `tests/test_budget.py` and `docs/design.md`.
 
 ## Quick start
 
@@ -62,6 +68,19 @@ furoshiki compare runs/bedrock/smoke.json runs/s-v0/smoke.json
 furoshiki kld --model furoshiki-ja-s.gguf --text eval-ja.txt --base-logits base-ja.kld
 ```
 
+The compression pipeline (details in the runbook):
+
+```bash
+tools/route-dump/build.sh /path/to/llama.cpp                       # builds furoshiki-route-dump + llama tools
+furoshiki-route-dump -m ergo.gguf --domain ja=calib-ja.txt --domain code=calib-code.txt \
+    --domain en=calib-en.txt --with-norms --out routes.frst         # per-domain routing statistics
+furoshiki stats-import routes.frst --out stats.npz                  # + cross-domain overlap summary
+furoshiki plan stats.npz --total 8946 --uniform --criterion mass --out plan.json
+furoshiki prune-gguf ergo-bf16.gguf pruned.gguf --plan plan.json    # bit-exact expert removal
+furoshiki quant-args recipes/ergo/furoshiki-ja-s-uniform.yaml --src pruned.gguf --dst out.gguf \
+    --imatrix imatrix-ja.gguf | sh                                  # per-tensor types from the recipe
+```
+
 ## How it works
 
 ```
@@ -83,7 +102,10 @@ calib mix (ja / code / en) ──► routing profiler ──► per-domain REAP 
 | `furoshiki/archs/` | Architecture specs (Ergo 1.0) |
 | `furoshiki/budget.py` | Size / memory-fit / decode-bound estimates |
 | `furoshiki/recipe.py` | Recipe format (per-tensor-class quant, per-layer expert counts) |
-| `furoshiki/profiler/` | Per-domain routing statistics, Ergo-style router reference, pruning planner |
+| `furoshiki/profiler/` | Per-domain routing statistics, `.frst` import, Ergo router reference, pruning planner |
+| `tools/route-dump/` | `furoshiki-route-dump`: llama.cpp tool recording routing per domain (any MoE arch) |
+| `furoshiki/surgery.py`, `surgery_gguf.py` | Expert removal for safetensors (per-layer counts) and GGUF (uniform) |
+| `furoshiki/quantize.py` | Recipe → llama-quantize `--tensor-type-file` |
 | `furoshiki/calib/` | Domain-tagged calibration + held-out eval text builder |
 | `furoshiki/eval/` | OpenAI-compatible client (Bedrock & local), JA smoke set, MCQ runner, KL wrapper |
 | `recipes/ergo/` | Reference recipes (validated sizes) and Furoshiki draft tiers |

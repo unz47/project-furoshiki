@@ -45,6 +45,7 @@ NON_EXPERT_CLASSES = (
     "dense_ffn",
     "shared_expert",
     "router",
+    "expert_norm",
     "norms",
 )
 
@@ -55,6 +56,7 @@ DEFAULT_QUANT = {
     "dense_ffn": "Q8_0",
     "shared_expert": "Q8_0",
     "router": "F32",
+    "expert_norm": "F32",
     "norms": "F32",
 }
 
@@ -150,7 +152,10 @@ def _expert_counts(arch: Arch, keep_cfg: dict, base_dir: Path) -> dict[int, int]
 def load_recipe(path: str | Path) -> Recipe:
     path = Path(path)
     d = yaml.safe_load(path.read_text(encoding="utf-8"))
-    arch = load_arch(d["arch"])
+    arch_ref = d["arch"]
+    if (path.parent / arch_ref).is_file():
+        arch_ref = str(path.parent / arch_ref)
+    arch = load_arch(arch_ref)
     quant = dict(DEFAULT_QUANT)
     quant.update({k: v for k, v in (d.get("quant") or {}).items()})
     unknown = set(quant) - set(NON_EXPERT_CLASSES)

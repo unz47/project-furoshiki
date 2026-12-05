@@ -78,6 +78,8 @@ def estimate(recipe: Recipe) -> Budget:
         + by_class["router"]
         + by_class["norms"]
     )
+    if recipe.total_experts:
+        active_dense += by_class["expert_norm"] * arch.top_k * len(recipe.layers) / recipe.total_experts
     # embedding: one row per token
     active_dense += arch.hidden * bpw(recipe.quant["token_embd"]) / 8
     return Budget(recipe, by_class, params, expert_bpw, active_dense, active_exp)
@@ -145,6 +147,9 @@ def format_report(
         f"(per layer min {min(keeps)}, mean {sum(keeps) / len(keeps):.1f}, max {max(keeps)})"
     )
     lines.append(f"total params: {b.total_params / 1e9:,.1f} B   mean expert bpw: {b.expert_bpw:.3f}")
+    if len(set(keeps)) > 1:
+        lines.append("note: expert count varies by layer -> needs a llama.cpp build with per-layer expert counts "
+                     "(stock llama.cpp loads one n_expert for all layers; use `furoshiki plan --uniform` for stock)")
     lines.append("")
     lines.append(f"{'tensor class':<16}{'params (B)':>12}{'type':>10}{'size (GB)':>12}")
     for cls, by in b.by_class.items():

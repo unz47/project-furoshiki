@@ -1,0 +1,10 @@
+name: tiny e2e recipe
+arch: tiny-ergo.yaml
+quant: {token_embd: Q8_0, output: Q8_0, attn: Q8_0, dense_ffn: Q8_0, shared_expert: Q4_K}
+experts:
+  keep: {default: 8}
+  quant:
+    up: IQ2_XXS
+    down: IQ2_XXS
+    overrides:
+      - {layers: "1,3", down: Q4_K}

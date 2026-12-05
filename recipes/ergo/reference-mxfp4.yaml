@@ -4,12 +4,12 @@ notes: >
   Official default release: routed experts in MXFP4, everything else kept at
   higher precision (assumed BF16). Published size 626 GB.
 quant:
-  token_embd: BF16
+  token_embd: F32       # embed_tokens is kept in FP32 (_keep_in_fp32_modules)
   output: BF16
   attn: BF16
   dense_ffn: BF16
   shared_expert: BF16
-  router: BF16
-  norms: BF16
+  router: F32
+  norms: F32
 experts:
   quant: {up: MXFP4, down: MXFP4}

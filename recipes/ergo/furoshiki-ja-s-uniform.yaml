@@ -1,0 +1,23 @@
+name: Furoshiki-JA-S-uniform (draft)
+arch: ergo-1.0
+notes: >
+  Same expert count in every MoE layer (142), so the GGUF loads in stock llama.cpp
+  (which has one expert_count per model). Plan with `furoshiki plan --uniform`,
+  prune with `furoshiki prune-gguf`. Costs the end-layer protection of the
+  non-uniform tier; compare both with `furoshiki kld`.
+quant:
+  token_embd: Q8_0      # embedding quantization measurably hurts KL; keep high
+  output: Q8_0
+  attn: Q8_0
+  dense_ffn: Q8_0
+  shared_expert: Q4_K   # runs for every token
+  router: F32           # never quantize routing
+  norms: F32
+experts:
+  keep:
+    default: 142
+  quant:
+    up: IQ2_XXS
+    down: IQ2_XXS
+    overrides:
+      - {layers: "1-4,61-63", up: Q2_K, down: Q2_K}

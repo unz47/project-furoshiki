@@ -26,14 +26,14 @@ def test_ergo_kv_matches_sglang_note():
 @pytest.mark.parametrize(
     "recipe,published_gb",
     [
-        ("reference-bf16.yaml", 2215.67),
+        ("reference-bf16.yaml", 2215.67),  # within 0.05% once FP32 embed/router/norms are modelled
         ("reference-mxfp4.yaml", 626.0),
         ("thirdparty-compact-h-v2-approx.yaml", 207.49),
     ],
 )
 def test_sizes_match_published_checkpoints(recipe, published_gb):
     b = estimate(load_recipe(R / recipe))
-    assert b.total_bytes / GB == pytest.approx(published_gb, rel=0.015)
+    assert b.total_bytes / GB == pytest.approx(published_gb, rel=0.01)
 
 
 def test_layer_parsing():
@@ -51,3 +51,9 @@ def test_total_spread_respects_overrides():
 def test_furoshiki_s_fits_200gb():
     b = estimate(load_recipe(R / "furoshiki-ja-s.yaml"))
     assert memory_fit(b, ram_gb=200, ctx=65536).fits
+
+
+def test_global_layer_indices_match_transformers():
+    # transformers: "sliding_attention" if (i + 1) % 4 else "full_attention"
+    a = load_arch("ergo-1.0")
+    assert a.global_layers[:3] == [3, 7, 11] and a.global_layers[-1] == 63

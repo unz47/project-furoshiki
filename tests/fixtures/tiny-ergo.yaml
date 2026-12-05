@@ -1,0 +1,18 @@
+# Architecture of scripts/make_tiny_ergo.py (defaults), for end-to-end tests.
+name: tiny-ergo
+n_layers: 4
+dense_layers: [0]
+hidden: 256
+vocab: 266
+tied_embeddings: false
+attention: {n_q_heads: 4, n_kv_heads: 2, head_dim: 64, global_every: 4, local_window: 8}
+dense_ffn: {intermediate: 512, gated: false}
+moe:
+  n_experts: 16
+  top_k: 4
+  expert_intermediate: 256
+  expert_gated: false
+  expert_output_norm: true
+  shared_intermediate: 256
+  shared_gated: false
+  routed_scaling_factor: 2.8284271247461903

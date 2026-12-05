@@ -7,12 +7,18 @@ From the published config: 64 layers (layer 0 dense, 1–63 MoE), hidden 8192, v
 512-token window elsewhere, 256 routed experts (top-8, sigmoid routing) with intermediate 4096, a
 shared expert of 8192, and a dense first block of 32768.
 
-Two fields are **inferred**, not stated: routed/shared experts and the dense block are modelled
-as up+down projections without a gate. With gated (3-matrix) experts the total would be ~1.65T,
-which contradicts the published 1.1T; with 2-matrix experts we get 1,105B total / 54.8B active
-and reproduce the BF16 (2,216 GB), MXFP4 (626 GB) and a third-party GGUF (207 GB) to within 1%.
-Third-party GGUF cards also only mention `up`/`down` expert tensors. Confirm against the official
-modeling code before checkpoint surgery.
+Verified on 2026-12-05 against `transformers/models/ergo` and llama.cpp `src/models/ergo.cpp`:
+
+* Experts, the shared expert and the dense block are **up/down + relu²**, no gate projection.
+* Every routed expert's output goes through **its own RMSNorm** (`post_expert_norm`, weight
+  `[n_experts, hidden]`) before the router weight is applied; the shared expert has one too.
+* Router: sigmoid scores, `e_score_correction_bias` added for selection only, weights renormalised
+  over the top-8 and scaled by √8.
+* Global (NoPE) layers are those with `(i + 1) % 4 == 0`; the rest use a 512-token window + RoPE.
+* `embed_tokens`, the router and all norms are kept in FP32 in the released checkpoints.
+
+With those details the size model reproduces the published BF16 (2,215.67 GB) and MXFP4 (626 GB)
+checkpoints to within 0.05%.
 
 | class | params | share |
 |---|---|---|
@@ -34,6 +40,16 @@ seen (score 0) or seen rarely. The planner therefore:
 4. shrinks REAP means with a pseudo-count prior, so an expert seen three times with a big gate
    does not outrank a workhorse (found while testing the planner on synthetic routing).
 
+### Ergo-specific: the per-expert output norm flattens REAP
+
+REAP multiplies the gate by `||f_j(x)||`. In Ergo `f_j(x)` is RMS-normalised and scaled by a fixed
+per-expert weight vector, so `||f_j(x)|| ≈ const_j` for every token: REAP collapses to
+"mean gate × a per-expert constant" and stops reflecting how often an expert works. Furoshiki
+therefore also offers `--criterion mass` = REAP mean × routing frequency (expected contribution
+per token). `furoshiki-route-dump --with-norms` records the true `||w·f_j(x)||`, so both criteria
+can be compared on real data; the e2e test checks the recorded norms against the analytic value
+`(1 + j/8)·√hidden` on a tiny model to 1e-7.
+
 `tests/test_planner.py::test_english_only_calibration_drops_japanese` reproduces the failure mode
 on synthetic data; the neighbouring tests show the fixes.
 
@@ -47,3 +63,25 @@ these numbers; placement does.
 
 KV cache is small: only the 16 global layers grow with context (64 KiB/token at FP16, 32 GiB at 1M
 tokens in FP8, matching the SGLang note); local layers are capped by the 512-token window.
+
+## Two pruning paths
+
+| | GGUF (`prune-gguf`) | safetensors (`prune`) |
+|---|---|---|
+| expert count | same in every layer (`plan --uniform`) | per layer |
+| loads in | stock llama.cpp today | loaders that read `config.json["furoshiki"]` |
+| input | any GGUF incl. MXFP4/quantized | original MXFP4/BF16 or HF-format checkpoint |
+| exactness | per-expert blocks copied bit-exact | same |
+
+llama.cpp stores one `expert_count` per model (`hparams.n_expert`), so a model whose layers keep
+different numbers of experts needs loader support first. The uniform tiers trade the end-layer
+protection for loading everywhere; measure both with `furoshiki kld` before choosing.
+
+## Verification
+
+`tests/test_e2e_llamacpp.py` (CI: `.github/workflows/e2e.yml`) builds a tiny random Ergo GGUF with
+8 of 16 experts made unreachable through the selection bias, then runs the whole pipeline with real
+llama.cpp binaries: route-dump → stats → plan (from statistics alone) → prune-gguf → KL against the
+original → imatrix → recipe quantization. It asserts that the planner keeps exactly the reachable
+experts, that the pruned model reproduces the original logits (KL < 1e-5, top-1 agreement 100%),
+and that every tensor ends up with the type the recipe asked for.

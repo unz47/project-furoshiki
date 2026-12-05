@@ -2,7 +2,7 @@
 
 The plan protects Japanese explicitly:
 
-1. Per-domain REAP saliency is normalised within each layer, then mixed with
+1. Per-domain saliency (REAP, or "mass" = REAP x frequency) is normalised within each layer, then mixed with
    ``domain_weights`` (default ja 0.5 / code 0.3 / en 0.2).
 2. In every layer, each weighted domain's top ``protect_top_frac`` experts are
    always kept, so a minority domain cannot be outvoted.
@@ -37,6 +37,7 @@ class PlanConfig:
     min_keep: int = 64
     allocation: str = "entropy"
     saliency_prior: float = 32.0   # pseudo-count shrinking REAP means of rarely-routed experts
+    criterion: str = "reap"        # "reap" (mean over routed tokens) or "mass" (expected contribution per token)
 
 
 def _normalised(s: np.ndarray) -> np.ndarray:
@@ -101,7 +102,12 @@ def plan_pruning(
     forced = np.zeros((L, E), dtype=bool)
     n_force = max(0, math.ceil(cfg.protect_top_frac * E))
     for d, w in weights.items():
-        s = stats.saliency(d, prior=cfg.saliency_prior)
+        if cfg.criterion == "reap":
+            s = stats.saliency(d, prior=cfg.saliency_prior)
+        elif cfg.criterion == "mass":
+            s = stats.mass(d)
+        else:
+            raise ValueError(f"unknown criterion {cfg.criterion!r}")
         combined += (w / wsum) * _normalised(s)
         freq_mix += (w / wsum) * stats.frequency(d)
         if n_force:

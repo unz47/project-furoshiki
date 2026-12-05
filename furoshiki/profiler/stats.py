@@ -88,6 +88,18 @@ class RoutingStats:
             s = np.where(denom > 0, self.reap_sum[d] / denom, 0.0)
         return s
 
+    def mass(self, domain: str) -> np.ndarray:
+        """Expected contribution per token: ``reap_sum / tokens`` (REAP mean x routing frequency).
+
+        In Ergo every expert output passes a per-expert RMSNorm, so ``||f_j(x)||``
+        is nearly constant per expert and REAP reduces to a gate mean that
+        ignores how often the expert fires. ``mass`` keeps the frequency.
+        """
+        d = self._d(domain)
+        tok = self.tokens[d][:, None]
+        with np.errstate(invalid="ignore", divide="ignore"):
+            return np.where(tok > 0, self.reap_sum[d] / tok, 0.0)
+
     def frequency(self, domain: str) -> np.ndarray:
         """Fraction of the domain's routing slots that went to each expert."""
         d = self._d(domain)

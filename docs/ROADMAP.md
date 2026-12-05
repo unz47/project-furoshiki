@@ -13,14 +13,18 @@ even before a 200 GB model exists.
 
 ## Phase 1 — Where does Japanese route?  *(cost: a few hours of rented GPUs)*
 - [x] Per-domain routing statistics + REAP saliency (`profiler/stats.py`)
-- [x] Ergo-style router reference (`profiler/routing.py`) — **verify against official modeling code**
+- [x] Architecture verified against transformers + llama.cpp Ergo implementations (size model within 0.05%)
+- [x] Ergo router reference (`profiler/routing.py`), matches `ErgoTopkRouter`
+- [x] `furoshiki-route-dump`: per-domain routing stats from llama.cpp graph callbacks (any MoE arch);
+      verified to 1e-7 on a tiny Ergo, incl. per-expert output norms
+- [x] `stats-import` with cross-domain routing overlap summary
 - [x] Calibration / held-out eval text builder with ja / code / en mix
-- [ ] Layer-streaming executor: run calibration through Ergo one layer at a time from safetensors on a single GPU
-      (or hook vLLM/SGLang on a rented 8×H200 node), feeding `RoutingStats`
+- [ ] Run route-dump on the real model (big-RAM CPU box or GPU node) with calib-v1
 - [ ] Report: per-layer overlap of ja vs en vs code expert sets, routing entropy by layer, "Japanese-only" experts
 - [ ] Reference logits for KL (`llama-perplexity --kl-divergence-base`) on eval-ja / eval-code / eval-en
 
 ## Phase 2 — Unpruned JA-imatrix quant  *(first downloadable artifact)*
+- [x] `quant-args`: recipe → llama-quantize `--tensor-type-file` (first-match regex semantics, verified end-to-end)
 - [ ] `llama-imatrix` on `calib-all.txt` (ja-weighted)
 - [ ] ~2.3–2.5 bpw experts, Q8 attention/embeddings, Q4_K shared → ~300–340 GB
 - [ ] Compare KL per domain vs an English-imatrix quant of the same size (the core claim of the project)
@@ -28,7 +32,10 @@ even before a 200 GB model exists.
 ## Phase 3 — JA-aware prune to 200 GB  *(the headline)*
 - [x] Pruning planner: domain-weighted saliency, per-domain protection, protected end layers, entropy allocation
 - [x] Size / RAM-fit / decode-bound checks for recipes
-- [ ] Checkpoint surgery (drop experts, remap router rows) + GGUF export; needs llama.cpp per-layer expert counts
+- [x] Checkpoint surgery: `prune` (safetensors, per-layer counts, MXFP4/BF16/FP32 exact) and
+      `prune-gguf` (uniform counts, stock llama.cpp); e2e-verified to reproduce logits exactly
+- [x] Uniform tiers (`furoshiki-ja-s-uniform` 180 GB, `-m-uniform` 210 GB) for stock llama.cpp
+- [ ] Per-layer expert counts in llama.cpp (upstream PR) for the non-uniform tiers
 - [ ] Gates: abort if eval-ja KL or top-1 agreement crosses thresholds at a checkpoint layer
 - [ ] Release `furoshiki-ja-s` / `-m` with full per-domain fidelity tables
 - [ ] Optional healing: router-only or LoRA distillation on Japanese, teacher = original

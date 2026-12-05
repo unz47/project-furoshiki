@@ -78,3 +78,15 @@ def test_stats_roundtrip(tmp_path):
     st2 = RoutingStats.load(p)
     assert st2.domains == st.domains
     np.testing.assert_allclose(st2.saliency("ja"), st.saliency("ja"))
+
+
+def test_mass_criterion_prefers_frequent_experts():
+    st = RoutingStats(1, 4, ["ja"])
+    # expert 0: routed 1000x with gate 0.3; expert 3: routed 2x with gate 0.9
+    st.update(0, "ja", np.zeros((1000, 1), int), np.full((1000, 1), 0.3), np.ones((1000, 1)))
+    st.update(0, "ja", np.full((2, 1), 3), np.full((2, 1), 0.9), np.ones((2, 1)))
+    assert st.mass("ja")[0, 0] > st.mass("ja")[0, 3]
+    assert st.saliency("ja")[0, 3] > st.saliency("ja")[0, 0]  # plain REAP mean is fooled
+    plan = plan_pruning(st, PlanConfig(total_keep=1, domain_weights={"ja": 1}, min_keep=1,
+                                       protect_top_frac=0, allocation="uniform", criterion="mass"), top_k=1)
+    assert plan["keep"]["0"] == [0]

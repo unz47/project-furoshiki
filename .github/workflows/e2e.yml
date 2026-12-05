@@ -1,0 +1,34 @@
+name: e2e
+# Full pipeline on a tiny random Ergo with real llama.cpp binaries:
+# route-dump -> stats -> plan -> prune-gguf -> KL vs original -> imatrix -> recipe quantization.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 * * 1"   # weekly: catches llama.cpp changes to Ergo / graph tensor names
+  push:
+    paths:
+      - "tools/**"
+      - "scripts/make_tiny_ergo.py"
+      - "furoshiki/surgery_gguf.py"
+      - "furoshiki/quantize.py"
+      - "furoshiki/profiler/**"
+      - "furoshiki/eval/fidelity.py"
+      - "tests/test_e2e_llamacpp.py"
+      - ".github/workflows/e2e.yml"
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Fetch llama.cpp (master)
+        run: git clone --depth 1 https://github.com/ggml-org/llama.cpp "$RUNNER_TEMP/llama.cpp" && git -C "$RUNNER_TEMP/llama.cpp" log -1 --format='llama.cpp %h %cd'
+      - name: Build llama.cpp tools + furoshiki-route-dump
+        run: tools/route-dump/build.sh "$RUNNER_TEMP/llama.cpp" -DLLAMA_CURL=OFF -DLLAMA_OPENSSL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_SERVER=OFF -DGGML_NATIVE=OFF
+      - run: pip install -e ".[dev]" -e "$RUNNER_TEMP/llama.cpp/gguf-py"
+      - name: End-to-end test
+        env:
+          FUROSHIKI_LLAMA_BIN: ${{ runner.temp }}/llama.cpp/build/bin
+        run: pytest -q tests/test_e2e_llamacpp.py -rs

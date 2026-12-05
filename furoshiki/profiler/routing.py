@@ -1,13 +1,10 @@
 """Reference implementation of Ergo-style router selection (numpy).
 
-Ergo uses sigmoid scores with DeepSeek-style bias-corrected top-k selection:
-the bias only affects *which* experts are picked; the mixing weights come from
-the unbiased scores, renormalised over the selected experts and multiplied by
-``routed_scaling_factor`` (~2.83 for Ergo).
-
-This mirrors the published description, not Amazon's code. Before trusting
-profiles, check it against the official modeling code: the test
-``tests/test_routing.py`` pins the behaviour we assume.
+Matches ``ErgoTopkRouter`` in transformers (verified 2026-12-05): sigmoid
+scores; ``e_score_correction_bias`` is added for *selection only*; the mixing
+weights are the unbiased scores of the selected experts, renormalised
+(eps 1e-20) and multiplied by ``routed_scaling_factor`` (sqrt(8) for Ergo).
+llama.cpp implements the same with gating=SIGMOID, weights_norm=true.
 """
 
 from __future__ import annotations
@@ -35,5 +32,5 @@ def select_experts(
     idx = np.take_along_axis(idx, order, axis=1)
     w = np.take_along_axis(scores, idx, axis=1)
     if normalize:
-        w = w / w.sum(axis=1, keepdims=True)
+        w = w / (w.sum(axis=1, keepdims=True) + 1e-20)
     return idx, w * routed_scaling_factor
