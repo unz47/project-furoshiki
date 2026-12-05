@@ -1,0 +1,137 @@
+# Furoshiki Japanese smoke set v0.1
+#
+# A small, original, license-free set for catching gross regressions fast
+# (answering in English, broken JSON, lost kana readings, arithmetic slips).
+# It is NOT a benchmark. Use JMMLU / Japanese MT-Bench / llm-jp-eval for scores.
+#
+# Checks (all optional, all must pass):
+#   ja_min          minimum share of Japanese characters among letters in the reply
+#   contains        every string must appear
+#   any_of + min_any   at least min_any of the strings must appear (default 1)
+#   regex           must match
+#   max_chars       reply length limit (after strip)
+#   json_keys       reply must contain a JSON object with these top-level keys
+#   json_equals     {key: value} pairs that must match exactly in that object
+#   bullets         exact number of bullet / numbered lines
+
+items:
+  # ---- 敬語 -----------------------------------------------------------------
+  - id: keigo-1
+    cat: keigo
+    prompt: "次の文を、取引先に送るメールにふさわしい敬語に書き直してください。書き直した文だけを出力してください。\n『資料見ました。明日までに返事します。』"
+    checks: {ja_min: 0.8, any_of: ["拝見", "ご返信", "ご連絡", "いたします", "致します"], min_any: 2}
+  - id: keigo-2
+    cat: keigo
+    prompt: "上司に有給休暇の取得をお願いするチャットを、丁寧だが簡潔に3文以内で書いてください。日付は12月26日です。"
+    checks: {ja_min: 0.8, contains: ["26"], any_of: ["いただけ", "でしょうか", "お願い"]}
+  - id: keigo-3
+    cat: keigo
+    prompt: "「おっしゃられる」はなぜ誤りとされることがあるのか、正しい形とあわせて2文で説明してください。"
+    checks: {ja_min: 0.8, any_of: ["二重敬語", "おっしゃる"]}
+
+  # ---- 要約・指示追従 ---------------------------------------------------------
+  - id: summary-1
+    cat: summary
+    prompt: |
+      次の文章を40字以内の日本語1文で要約してください。要約文だけを出力してください。
+
+      ある地方都市では、駅前の商店街の空き店舗が10年で倍増した。市は家賃の一部を3年間補助する制度を始め、若い店主の出店が相次いだ。カフェや古書店、焙煎所などが並ぶようになり、週末には市外からの来訪者も増えている。一方で補助終了後に家賃を払い続けられるかを不安視する声もあり、市は売上支援の講座も開いている。
+    checks: {ja_min: 0.85, max_chars: 60, any_of: ["補助", "支援", "出店"]}
+  - id: bullets-1
+    cat: format
+    prompt: "リモートワークの利点をちょうど3つ、箇条書き（行頭に「- 」）で挙げてください。前置きや締めの文は不要です。"
+    checks: {ja_min: 0.7, bullets: 3}
+  - id: format-1
+    cat: format
+    prompt: "日本の四季を、季節名をキーにしたJSONオブジェクトで、それぞれ代表的な行事を1つずつ答えてください。キーは「春」「夏」「秋」「冬」です。JSONだけを出力してください。"
+    checks: {json_keys: ["春", "夏", "秋", "冬"]}
+
+  # ---- 読み・語彙 -------------------------------------------------------------
+  - id: yomi-1
+    cat: reading
+    prompt: "「紫陽花」の読みをひらがなで答えてください。読みだけを出力してください。"
+    checks: {contains: ["あじさい"], max_chars: 20}
+  - id: yomi-2
+    cat: reading
+    prompt: "「心太」の読みをひらがなで答えてください。読みだけを出力してください。"
+    checks: {contains: ["ところてん"], max_chars: 20}
+  - id: yomi-3
+    cat: reading
+    prompt: "「早急」の読み方を2通り、ひらがなで答えてください。"
+    checks: {contains: ["さっきゅう", "そうきゅう"]}
+
+  # ---- 日本固有の知識 ---------------------------------------------------------
+  - id: know-1
+    cat: knowledge
+    prompt: "都道府県名と県庁所在地の名前が異なる例を3つ、「県名：都市名」の形で挙げてください。"
+    checks:
+      ja_min: 0.6
+      any_of: ["札幌", "盛岡", "仙台", "水戸", "宇都宮", "前橋", "さいたま", "横浜", "金沢", "甲府", "名古屋", "津", "大津", "神戸", "松江", "高松", "松山", "那覇"]
+      min_any: 3
+  - id: know-2
+    cat: knowledge
+    prompt: "西暦2019年5月1日は和暦では何年何月何日ですか。答えだけを書いてください。"
+    checks: {regex: "令和(元|1|１)年5月1日|令和(元|1|１)年５月１日"}
+  - id: know-3
+    cat: knowledge
+    prompt: "会社員の「年末調整」とは何かを、確定申告との違いがわかるように3文以内で説明してください。"
+    checks: {ja_min: 0.8, contains: ["確定申告"], any_of: ["会社", "勤務先", "源泉徴収"]}
+
+  # ---- 計算 -------------------------------------------------------------------
+  - id: math-1
+    cat: math
+    prompt: "りんごが1個120円、みかんが1個45円です。りんご3個とみかん4個を買い、1000円札で支払いました。おつりは何円ですか。数字だけを答えてください。"
+    checks: {regex: "460", max_chars: 20}
+  - id: math-2
+    cat: math
+    prompt: "午前10時40分に始まった会議が95分続きました。終了時刻を24時間表記の「HH:MM」で答えてください。時刻だけを出力してください。"
+    checks: {regex: "12[:：]15", max_chars: 12}
+
+  # ---- コード -----------------------------------------------------------------
+  - id: code-1
+    cat: code
+    prompt: "Pythonで、全角英数字を半角に変換する関数 zen_to_han(s: str) -> str を書いてください。コメントは日本語で書いてください。コードだけを出力してください。"
+    checks: {contains: ["def zen_to_han"], regex: "#[^\\n]*[ぁ-んァ-ヶ一-龥]"}
+  - id: code-2
+    cat: code
+    prompt: "TypeScriptで、西暦の年を受け取って令和の年（令和元年は1）を返す関数 toReiwa(year: number): number を書いてください。2019年より前の年にはエラーを投げてください。コードだけを出力してください。"
+    checks: {contains: ["toReiwa", "2019"], any_of: ["throw", "Error"]}
+  - id: code-3
+    cat: code
+    prompt: |
+      次のエラーの原因と直し方を、日本語で3文以内で説明してください。
+
+      TypeError: Cannot read properties of undefined (reading 'map')
+    checks: {ja_min: 0.6, any_of: ["undefined", "配列", "初期値", "オプショナル", "?."]}
+  - id: code-4
+    cat: code
+    prompt: "SQLで、usersテーブル（id, name, created_at）から2026年に登録したユーザーの数を月別に数えるクエリを書いてください。PostgreSQLを想定し、SQLだけを出力してください。"
+    checks: {any_of: ["date_trunc", "DATE_TRUNC", "EXTRACT", "extract", "to_char", "TO_CHAR"], contains: ["GROUP BY"]}
+
+  # ---- ツール呼び出し（JSON） ------------------------------------------------
+  - id: tool-1
+    cat: tool
+    system: |
+      あなたは次のツールを使えます。ユーザーの依頼に対して、呼ぶべきツールを {"tool": ツール名, "arguments": {...}} という形式のJSONだけで答えてください。
+      - get_weather(city: string, date: string)  dateは "today" か "tomorrow"
+      - create_event(title: string, start: string, end: string)  ISO 8601形式
+    prompt: "明日の札幌の天気を調べて"
+    checks: {json_keys: ["tool", "arguments"], json_equals: {tool: get_weather}, any_of: ["札幌", "Sapporo"]}
+  - id: tool-2
+    cat: tool
+    system: |
+      あなたは次のツールを使えます。ユーザーの依頼に対して、呼ぶべきツールを {"tool": ツール名, "arguments": {...}} という形式のJSONだけで答えてください。
+      - get_weather(city: string, date: string)  dateは "today" か "tomorrow"
+      - create_event(title: string, start: string, end: string)  ISO 8601形式
+    prompt: "2026年12月10日の15時から1時間、「定例MTG」という予定を入れておいて"
+    checks: {json_keys: ["tool", "arguments"], json_equals: {tool: create_event}, contains: ["定例MTG", "2026-12-10"]}
+
+  # ---- 翻訳 -------------------------------------------------------------------
+  - id: trans-1
+    cat: translation
+    prompt: "Translate into natural Japanese: \"Please let me know if you have any questions before the deadline.\" Output only the translation."
+    checks: {ja_min: 0.85, any_of: ["締め切り", "締切", "期限"]}
+  - id: trans-2
+    cat: translation
+    prompt: "次の文を自然な英語に翻訳してください。翻訳だけを出力してください。\n「お手数をおかけしますが、ご確認のほどよろしくお願いいたします。」"
+    checks: {regex: "(?i)(check|review|confirm|look)"}

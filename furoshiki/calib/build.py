@@ -84,7 +84,7 @@ def collect_domain(cfg: dict, global_cfg: dict, rng: random.Random) -> list[str]
 
 
 def build_calibration(config_path: str, out_dir: str, seed: int | None = None) -> None:
-    cfg = yaml.safe_load(Path(config_path).read_text())
+    cfg = yaml.safe_load(Path(config_path).read_text(encoding="utf-8"))
     rng = random.Random(cfg.get("seed", 0) if seed is None else seed)
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)

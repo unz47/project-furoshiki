@@ -48,7 +48,7 @@ def load_profile(name_or_path: str) -> Profile:
     p = Path(name_or_path)
     if not p.exists():
         p = PROFILE_DIR / f"{name_or_path}.yaml"
-    d = yaml.safe_load(p.read_text())
+    d = yaml.safe_load(p.read_text(encoding="utf-8"))
     fields = Profile.__dataclass_fields__
     return Profile(**{k: v for k, v in d.items() if k in fields})
 

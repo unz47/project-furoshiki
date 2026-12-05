@@ -85,7 +85,7 @@ def check(text: str, checks: dict) -> tuple[bool, list[str]]:
 
 
 def load_items(path: Path = DATA) -> list[dict]:
-    return yaml.safe_load(path.read_text())["items"]
+    return yaml.safe_load(path.read_text(encoding="utf-8"))["items"]
 
 
 def run_smoke(prof: Profile, out_path: str, limit: int | None = None) -> int:
@@ -128,8 +128,8 @@ def summarize(rows: list[dict]) -> dict:
 
 
 def compare_reports(a_path: str, b_path: str) -> str:
-    a = json.loads(Path(a_path).read_text())
-    b = json.loads(Path(b_path).read_text())
+    a = json.loads(Path(a_path).read_text(encoding="utf-8"))
+    b = json.loads(Path(b_path).read_text(encoding="utf-8"))
     bi = {r["id"]: r for r in b["items"]}
     lines = [f"A = {a['profile']} ({a['model']})", f"B = {b['profile']} ({b['model']})", ""]
     lines.append(f"pass: A {a['summary']['pass']}/{a['summary']['total']}  B {b['summary']['pass']}/{b['summary']['total']}")

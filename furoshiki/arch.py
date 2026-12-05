@@ -151,7 +151,7 @@ def load_arch(name_or_path: str) -> Arch:
     if not p.exists():
         available = ", ".join(x.stem for x in ARCH_DIR.glob("*.yaml"))
         raise FileNotFoundError(f"arch {name_or_path!r} not found (available: {available})")
-    d = yaml.safe_load(p.read_text())
+    d = yaml.safe_load(p.read_text(encoding="utf-8"))
     a, f, m = d["attention"], d["dense_ffn"], d["moe"]
     return Arch(
         name=d["name"],

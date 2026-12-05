@@ -118,7 +118,7 @@ def _expert_counts(arch: Arch, keep_cfg: dict, base_dir: Path) -> dict[int, int]
         p = Path(plan_path)
         if not p.is_absolute():
             p = base_dir / p
-        plan = json.loads(p.read_text())
+        plan = json.loads(p.read_text(encoding="utf-8"))
         for k, v in plan["counts"].items():
             counts[int(k)] = int(v)
 
@@ -149,7 +149,7 @@ def _expert_counts(arch: Arch, keep_cfg: dict, base_dir: Path) -> dict[int, int]
 
 def load_recipe(path: str | Path) -> Recipe:
     path = Path(path)
-    d = yaml.safe_load(path.read_text())
+    d = yaml.safe_load(path.read_text(encoding="utf-8"))
     arch = load_arch(d["arch"])
     quant = dict(DEFAULT_QUANT)
     quant.update({k: v for k, v in (d.get("quant") or {}).items()})

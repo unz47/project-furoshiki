@@ -54,7 +54,7 @@ def gold_letter(item: dict) -> str:
 
 
 def run_mcq(prof: Profile, data_path: str, out_path: str, limit: int | None = None) -> int:
-    items = [json.loads(l) for l in Path(data_path).read_text().splitlines() if l.strip()]
+    items = [json.loads(l) for l in Path(data_path).read_text(encoding="utf-8").splitlines() if l.strip()]
     items = items[: limit or None]
     rows, correct = [], 0
     for i, it in enumerate(items):
