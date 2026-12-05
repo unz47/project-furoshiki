@@ -186,6 +186,67 @@ def _cmd_prune_gguf(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_fit(args: argparse.Namespace) -> int:
+    import yaml
+
+    from .fit import fit, write_ladder
+
+    if args.ladder:
+        targets = [float(x) for x in args.ladder.split(",")]
+        rows = write_ladder(targets, args.out_dir, args.arch)
+        print(f"{'recipe':<22}{'est. GB':>9}  policy  experts/layer")
+        for f, size, pol, keep in rows:
+            print(f"{f:<22}{size:>9.1f}  {pol:<6}  {keep}")
+        return 0
+    r = fit(args.target_gb, args.arch)
+    if r is None:
+        print(f"nothing fits in {args.target_gb} GB", file=sys.stderr)
+        return 1
+    d, size = r
+    text = yaml.safe_dump(d, sort_keys=False, allow_unicode=True)
+    if args.out:
+        from pathlib import Path
+        Path(args.out).write_text(f"# target {args.target_gb:g} GB -> estimated {size:.1f} GB\n" + text)
+        print(f"wrote {args.out} ({size:.1f} GB, {d['experts']['keep']['default']} experts/layer)")
+    else:
+        print(text)
+    return 0
+
+
+def _cmd_agent(args: argparse.Namespace) -> int:
+    from .eval.agent import run_agent_eval
+    from .eval.client import load_profile
+
+    run_agent_eval(load_profile(args.profile), args.out, tasks_path=args.tasks, limit=args.limit,
+                   max_steps=args.max_steps, repeats=args.repeats, traces_path=args.traces)
+    return 0
+
+
+def _cmd_tasks_gen(args: argparse.Namespace) -> int:
+    from .calib.agent_traces import synthesize_tasks
+    from .eval.client import load_profile
+
+    made = synthesize_tasks(load_profile(args.profile), args.n, args.out, seed=args.seed)
+    return 0 if made else 1
+
+
+def _cmd_render_traces(args: argparse.Namespace) -> int:
+    from .calib.agent_traces import chat_template_from_gguf, render_traces
+
+    tmpl, bos, eos = None, "", ""
+    if args.gguf:
+        tmpl, bos, eos = chat_template_from_gguf(args.gguf)
+    elif args.template:
+        from pathlib import Path
+        tmpl = Path(args.template).read_text(encoding="utf-8")
+    r = render_traces(args.traces, args.out, tmpl, bos, eos, only_success=not args.include_failed,
+                      eval_out=args.eval_out, eval_fraction=args.eval_fraction)
+    print(json.dumps(r, ensure_ascii=False, indent=2))
+    if tmpl and r["generic_fallback"]:
+        print("warning: some transcripts fell back to the generic format; check the template", file=sys.stderr)
+    return 0
+
+
 def _cmd_calib(args: argparse.Namespace) -> int:
     from .calib.build import build_calibration
 
@@ -215,7 +276,8 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("stats", help="routing stats .npz from the profiler")
     s.add_argument("--arch", default="ergo-1.0")
     s.add_argument("--total", type=int, required=True, help="routed experts to keep in total")
-    s.add_argument("--weights", default="ja=0.5,code=0.3,en=0.2", help="domain weights for saliency")
+    s.add_argument("--weights", default="agent=0.6,ja=0.2,code=0.1,en=0.1",
+                   help="domain weights for saliency (domains missing from the stats are ignored)")
     s.add_argument("--protect", default="", help='layers kept whole, e.g. "1-2,62-63"')
     s.add_argument("--protect-top-frac", type=float, default=0.05,
                    help="always keep each domain's top fraction of experts per layer")
@@ -292,6 +354,42 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("dst")
     s.add_argument("--plan", required=True)
     s.set_defaults(fn=_cmd_prune_gguf)
+
+    s = sub.add_parser("fit", help="most faithful recipe for a size budget (or a ladder of budgets)")
+    s.add_argument("target_gb", type=float, nargs="?", default=0)
+    s.add_argument("--arch", default="ergo-1.0")
+    s.add_argument("--out")
+    s.add_argument("--ladder", help='comma-separated targets, e.g. "200,164,137,113,96,80,64"')
+    s.add_argument("--out-dir", default="recipes/ergo/ladder")
+    s.set_defaults(fn=_cmd_fit)
+
+    s = sub.add_parser("agent", help="agentic coding eval: fix small repos with tools until tests pass")
+    s.add_argument("--profile", required=True)
+    s.add_argument("--out", required=True)
+    s.add_argument("--tasks", help="tasks YAML/JSONL (default: built-in held-out set)")
+    s.add_argument("--limit", type=int)
+    s.add_argument("--max-steps", type=int, default=25)
+    s.add_argument("--repeats", type=int, default=1, help="run each task N times (sampling variance)")
+    s.add_argument("--traces", help="append full transcripts (JSONL) here, e.g. for calibration")
+    s.set_defaults(fn=_cmd_agent)
+
+    s = sub.add_parser("agent-tasks-gen", help="have the original model write + validate agent tasks (calibration)")
+    s.add_argument("--profile", required=True)
+    s.add_argument("--n", type=int, default=100)
+    s.add_argument("--out", required=True, help="JSONL; appended to, ids deduplicated")
+    s.add_argument("--seed", type=int, default=0)
+    s.set_defaults(fn=_cmd_tasks_gen)
+
+    s = sub.add_parser("render-traces", help="agent transcripts -> calibration text via the model's chat template")
+    s.add_argument("traces")
+    s.add_argument("--out", required=True)
+    g = s.add_mutually_exclusive_group()
+    g.add_argument("--gguf", help="read tokenizer.chat_template from this GGUF")
+    g.add_argument("--template", help="jinja chat template file")
+    s.add_argument("--include-failed", action="store_true", help="also render unsuccessful transcripts")
+    s.add_argument("--eval-out", help="hold out whole transcripts here for KL evaluation (not calibration)")
+    s.add_argument("--eval-fraction", type=float, default=0.1)
+    s.set_defaults(fn=_cmd_render_traces)
 
     s = sub.add_parser("calib", help="build a domain-tagged calibration set (ja/code/en)")
     s.add_argument("config", help="mix YAML, e.g. furoshiki/calib/mix-ja-default.yaml")

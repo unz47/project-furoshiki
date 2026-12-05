@@ -1,0 +1,423 @@
+# Furoshiki agent tasks v0.1 — small, original, license-free coding tasks with
+# Japanese instructions. Each task ships the buggy repo (`files`), the files that
+# fix it (`fixed`) and a test command. tests/test_agent.py checks that the tests
+# FAIL on `files` and PASS once `fixed` is applied, so every task is solvable and
+# not already solved. The agent never sees `fixed`.
+#
+# These are a held-out gate, not training data: do not use them for calibration.
+
+tasks:
+  - id: avg-empty
+    instruction: "stats.py の average が空リストを渡すと例外になります。空のときは 0.0 を返すように修正してください。"
+    files:
+      stats.py: |
+        def average(values):
+            """数値リストの平均"""
+            return sum(values) / len(values)
+      tests/test_stats.py: |
+        from stats import average
+
+        def test_basic():
+            assert average([1, 2, 3]) == 2
+
+        def test_empty():
+            assert average([]) == 0.0
+    fixed:
+      stats.py: |
+        def average(values):
+            """数値リストの平均"""
+            if not values:
+                return 0.0
+            return sum(values) / len(values)
+
+  - id: reiwa-offby1
+    instruction: "wareki.py の to_reiwa が1年ずれているようです。テストが通るように直してください。"
+    files:
+      wareki.py: |
+        def to_reiwa(year: int) -> int:
+            """西暦を令和の年に変換する（2019年 = 令和1年）"""
+            if year < 2019:
+                raise ValueError("令和より前です")
+            return year - 2019
+      tests/test_wareki.py: |
+        import pytest
+        from wareki import to_reiwa
+
+        def test_first_year():
+            assert to_reiwa(2019) == 1
+
+        def test_2026():
+            assert to_reiwa(2026) == 8
+
+        def test_before():
+            with pytest.raises(ValueError):
+                to_reiwa(2018)
+    fixed:
+      wareki.py: |
+        def to_reiwa(year: int) -> int:
+            """西暦を令和の年に変換する（2019年 = 令和1年）"""
+            if year < 2019:
+                raise ValueError("令和より前です")
+            return year - 2018
+
+  - id: zen-to-han
+    instruction: "text.py の zen_to_han が全角の英字を変換してくれません。全角の英数字をすべて半角にしてください。ひらがな等はそのままです。"
+    files:
+      text.py: |
+        def zen_to_han(s: str) -> str:
+            """全角英数字を半角に変換する"""
+            out = []
+            for ch in s:
+                code = ord(ch)
+                if 0xFF10 <= code <= 0xFF19:  # 全角数字
+                    out.append(chr(code - 0xFEE0))
+                else:
+                    out.append(ch)
+            return "".join(out)
+      tests/test_text.py: |
+        from text import zen_to_han
+
+        def test_alnum():
+            assert zen_to_han("ＡＢＣ１２３ａｂ") == "ABC123ab"
+
+        def test_kana_untouched():
+            assert zen_to_han("ひらがなとカタカナ") == "ひらがなとカタカナ"
+    fixed:
+      text.py: |
+        def zen_to_han(s: str) -> str:
+            """全角英数字を半角に変換する"""
+            out = []
+            for ch in s:
+                code = ord(ch)
+                if 0xFF10 <= code <= 0xFF19 or 0xFF21 <= code <= 0xFF3A or 0xFF41 <= code <= 0xFF5A:
+                    out.append(chr(code - 0xFEE0))
+                else:
+                    out.append(ch)
+            return "".join(out)
+
+  - id: csv-header
+    instruction: "sales.py の total_by_store がCSVのヘッダー行で落ちます。ヘッダー付きのCSVを正しく集計できるようにしてください。"
+    files:
+      sales.py: |
+        import csv
+
+
+        def total_by_store(path):
+            """店舗ごとの売上合計を返す。CSVは store,amount のヘッダー付き"""
+            totals = {}
+            with open(path, encoding="utf-8") as f:
+                for row in csv.reader(f):
+                    store, amount = row[0], int(row[1])
+                    totals[store] = totals.get(store, 0) + amount
+            return totals
+      tests/test_sales.py: |
+        from sales import total_by_store
+
+        def test_totals(tmp_path):
+            p = tmp_path / "s.csv"
+            p.write_text("store,amount\n渋谷,100\n新宿,50\n渋谷,25\n", encoding="utf-8")
+            assert total_by_store(p) == {"渋谷": 125, "新宿": 50}
+    fixed:
+      sales.py: |
+        import csv
+
+
+        def total_by_store(path):
+            """店舗ごとの売上合計を返す。CSVは store,amount のヘッダー付き"""
+            totals = {}
+            with open(path, encoding="utf-8") as f:
+                for row in csv.DictReader(f):
+                    totals[row["store"]] = totals.get(row["store"], 0) + int(row["amount"])
+            return totals
+
+  - id: date-inclusive
+    instruction: "calendar_util.py の days_between は両端を含むはずなのに、終了日が入っていません。直してください。"
+    files:
+      calendar_util.py: |
+        from datetime import date, timedelta
+
+
+        def days_between(start: date, end: date) -> list:
+            """start から end まで（両端を含む）の日付を返す"""
+            out = []
+            d = start
+            while d < end:
+                out.append(d)
+                d += timedelta(days=1)
+            return out
+      tests/test_calendar_util.py: |
+        from datetime import date
+        from calendar_util import days_between
+
+        def test_three_days():
+            assert len(days_between(date(2026, 12, 1), date(2026, 12, 3))) == 3
+
+        def test_same_day():
+            assert days_between(date(2026, 1, 1), date(2026, 1, 1)) == [date(2026, 1, 1)]
+    fixed:
+      calendar_util.py: |
+        from datetime import date, timedelta
+
+
+        def days_between(start: date, end: date) -> list:
+            """start から end まで（両端を含む）の日付を返す"""
+            out = []
+            d = start
+            while d <= end:
+                out.append(d)
+                d += timedelta(days=1)
+            return out
+
+  - id: tax-floor
+    instruction: "tax.py の price_with_tax は1円未満を切り捨てる仕様ですが、四捨五入になっています。仕様どおりに修正してください。"
+    files:
+      tax.py: |
+        def price_with_tax(price: int, rate: float = 0.10) -> int:
+            """税込価格を返す（1円未満切り捨て）"""
+            return round(price * (1 + rate))
+      tests/test_tax.py: |
+        from tax import price_with_tax
+
+        def test_floor_10():
+            assert price_with_tax(105) == 115
+
+        def test_floor_8():
+            assert price_with_tax(98, 0.08) == 105
+
+        def test_round_number():
+            assert price_with_tax(1000) == 1100
+    fixed:
+      tax.py: |
+        def price_with_tax(price: int, rate: float = 0.10) -> int:
+            """税込価格を返す（1円未満切り捨て）"""
+            return int(price * (1 + rate))
+
+  - id: binary-search
+    instruction: "search.py の find が、要素が1つのリストや末尾の要素を見つけられないことがあります。原因を調べて修正してください。"
+    files:
+      search.py: |
+        def find(sorted_list, target):
+            """見つかればインデックス、なければ -1 を返す二分探索"""
+            lo, hi = 0, len(sorted_list) - 1
+            while lo < hi:
+                mid = (lo + hi) // 2
+                if sorted_list[mid] == target:
+                    return mid
+                if sorted_list[mid] < target:
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            return -1
+      tests/test_search.py: |
+        from search import find
+
+        def test_ends():
+            assert find([1, 3, 5, 7], 7) == 3
+            assert find([1, 3, 5, 7], 1) == 0
+
+        def test_single():
+            assert find([2], 2) == 0
+
+        def test_missing():
+            assert find([1, 3], 4) == -1
+            assert find([], 1) == -1
+    fixed:
+      search.py: |
+        def find(sorted_list, target):
+            """見つかればインデックス、なければ -1 を返す二分探索"""
+            lo, hi = 0, len(sorted_list) - 1
+            while lo <= hi:
+                mid = (lo + hi) // 2
+                if sorted_list[mid] == target:
+                    return mid
+                if sorted_list[mid] < target:
+                    lo = mid + 1
+                else:
+                    hi = mid - 1
+            return -1
+
+  - id: deep-merge
+    instruction: "config.py の merge は入れ子の設定を再帰的にマージする仕様ですが、浅いマージになっています。元の base を書き換えないことも守ってください。"
+    files:
+      config.py: |
+        def merge(base: dict, override: dict) -> dict:
+            """override を base に再帰的にマージした新しい dict を返す（base は変更しない）"""
+            result = dict(base)
+            result.update(override)
+            return result
+      tests/test_config.py: |
+        from config import merge
+
+        def test_nested():
+            base = {"db": {"host": "a", "port": 1}, "debug": False}
+            assert merge(base, {"db": {"port": 2}}) == {"db": {"host": "a", "port": 2}, "debug": False}
+
+        def test_base_untouched():
+            base = {"db": {"host": "a"}}
+            merge(base, {"db": {"host": "b"}})
+            assert base == {"db": {"host": "a"}}
+    fixed:
+      config.py: |
+        import copy
+
+
+        def merge(base: dict, override: dict) -> dict:
+            """override を base に再帰的にマージした新しい dict を返す（base は変更しない）"""
+            result = copy.deepcopy(base)
+            for k, v in override.items():
+                if isinstance(v, dict) and isinstance(result.get(k), dict):
+                    result[k] = merge(result[k], v)
+                else:
+                    result[k] = copy.deepcopy(v)
+            return result
+
+  - id: empty-stack
+    instruction: "stack.py の Stack は、空のときに pop すると EmptyStackError を投げる仕様です。今は IndexError が出てしまうので直してください。"
+    files:
+      stack.py: |
+        class EmptyStackError(Exception):
+            pass
+
+
+        class Stack:
+            def __init__(self):
+                self._items = []
+
+            def push(self, x):
+                self._items.append(x)
+
+            def pop(self):
+                return self._items.pop()
+
+            def __len__(self):
+                return len(self._items)
+      tests/test_stack.py: |
+        import pytest
+        from stack import EmptyStackError, Stack
+
+        def test_push_pop():
+            s = Stack()
+            s.push(1)
+            assert s.pop() == 1
+
+        def test_empty():
+            with pytest.raises(EmptyStackError):
+                Stack().pop()
+    fixed:
+      stack.py: |
+        class EmptyStackError(Exception):
+            pass
+
+
+        class Stack:
+            def __init__(self):
+                self._items = []
+
+            def push(self, x):
+                self._items.append(x)
+
+            def pop(self):
+                if not self._items:
+                    raise EmptyStackError("stack is empty")
+                return self._items.pop()
+
+            def __len__(self):
+                return len(self._items)
+
+  - id: word-count
+    instruction: "wordcount.py の count_words は空白と句読点（、。,.）で区切って数える仕様ですが、空白でしか区切っていません。仕様どおりにしてください。空の単語は数えません。"
+    files:
+      wordcount.py: |
+        def count_words(text: str) -> dict:
+            """空白と句読点（、。,.）で区切って単語ごとの出現数を返す"""
+            counts = {}
+            for w in text.split(" "):
+                counts[w] = counts.get(w, 0) + 1
+            return counts
+      tests/test_wordcount.py: |
+        from wordcount import count_words
+
+        def test_japanese_punct():
+            assert count_words("りんご、みかん。りんご") == {"りんご": 2, "みかん": 1}
+
+        def test_spaces_and_dots():
+            assert count_words("a b  a.") == {"a": 2, "b": 1}
+    fixed:
+      wordcount.py: |
+        import re
+
+
+        def count_words(text: str) -> dict:
+            """空白と句読点（、。,.）で区切って単語ごとの出現数を返す"""
+            counts = {}
+            for w in re.split(r"[\s、。,.]+", text):
+                if w:
+                    counts[w] = counts.get(w, 0) + 1
+            return counts
+
+  - id: fizzbuzz-ja
+    instruction: "fizz.py に fizzbuzz(n) を実装してください。3の倍数なら「フィズ」、5の倍数なら「バズ」、両方の倍数なら「フィズバズ」、それ以外は数字の文字列を返します。"
+    files:
+      fizz.py: |
+        def fizzbuzz(n: int) -> str:
+            raise NotImplementedError
+      tests/test_fizz.py: |
+        from fizz import fizzbuzz
+
+        def test_values():
+            assert fizzbuzz(1) == "1"
+            assert fizzbuzz(3) == "フィズ"
+            assert fizzbuzz(10) == "バズ"
+            assert fizzbuzz(30) == "フィズバズ"
+    fixed:
+      fizz.py: |
+        def fizzbuzz(n: int) -> str:
+            if n % 15 == 0:
+                return "フィズバズ"
+            if n % 3 == 0:
+                return "フィズ"
+            if n % 5 == 0:
+                return "バズ"
+            return str(n)
+
+  - id: ship-stock
+    instruction: "出荷すると在庫が増えてしまうバグがあります。models.py と service.py を調べて直してください。"
+    files:
+      models.py: |
+        from dataclasses import dataclass
+
+
+        @dataclass
+        class Item:
+            name: str
+            quantity: int
+      service.py: |
+        from models import Item
+
+
+        def ship(item: Item, n: int) -> Item:
+            """在庫から n 個出荷した新しい Item を返す。足りなければ ValueError"""
+            if n > item.quantity:
+                raise ValueError("在庫不足")
+            return Item(item.name, item.quantity + n)
+      tests/test_service.py: |
+        import pytest
+        from models import Item
+        from service import ship
+
+        def test_ship():
+            assert ship(Item("a", 5), 2).quantity == 3
+
+        def test_short():
+            with pytest.raises(ValueError):
+                ship(Item("a", 5), 6)
+    fixed:
+      service.py: |
+        from models import Item
+
+
+        def ship(item: Item, n: int) -> Item:
+            """在庫から n 個出荷した新しい Item を返す。足りなければ ValueError"""
+            if n > item.quantity:
+                raise ValueError("在庫不足")
+            return Item(item.name, item.quantity - n)

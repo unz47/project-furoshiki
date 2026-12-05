@@ -1,11 +1,15 @@
 # Project Furoshiki 風呂敷
 
-**Language-aware compression for giant Mixture-of-Experts models.**
-Wrap a trillion-parameter model small enough to carry home, without dropping the language you actually use.
+**Use-aware compression for giant Mixture-of-Experts models.**
+Wrap a trillion-parameter model small enough to carry home, keeping only what your workload actually uses.
+
+The first target: **Amazon Ergo 1.0 as a coding agent (with Japanese instructions), as small as it can be
+while still passing an agentic coding gate.** No size is fixed in advance; the project searches for the
+smallest model that still works.
 
 [日本語 README](README.ja.md)
 
-> Status: **v0.1.0, pre-alpha.** The full toolchain works end to end on a tiny random Ergo with real
+> Status: **v0.2.0, pre-alpha.** The full toolchain works end to end on a tiny random Ergo with real
 > llama.cpp binaries (CI: `e2e`). No compressed Ergo weights have been released yet; every number below
 > is an estimate unless it says "measured". Step-by-step guide (Japanese): [docs/RUNBOOK.ja.md](docs/RUNBOOK.ja.md).
 
@@ -16,16 +20,36 @@ how to quantize using mostly English calibration data. That works for English an
 languages: one public Ergo prune calibrated with zero multilingual documents reports a mean KL of
 **2.91** and **42%** top-1 agreement on non-English text, against 0.39 / 81% on the rest.
 
-Furoshiki makes the target language a first-class input:
+The same happens with domains: REAP's authors report near-lossless code generation after pruning half the
+experts of Qwen3-Coder-480B and Kimi-K2, yet a Qwen3-30B-A3B calibrated on generic web text (C4) scores 0
+on their coding benchmarks at 50% pruning. **What you calibrate on decides what survives.**
 
-* routing statistics are collected **per domain** (`ja`, `code`, `en`, …), not pooled;
-* pruning plans **protect each domain's most salient experts** in every layer, so Japanese cannot be outvoted;
-* quality gates measure KL and top-1 agreement **per domain** against the original model.
+Furoshiki makes the workload a first-class input:
 
-The first target is **Amazon Ergo 1.0** (1.1T total / 55B active, 63 MoE layers × 256 experts) for Japanese,
-on a machine with **~200 GB of RAM**.
+* calibration data is **the original model's own agent transcripts** (tool calls, diffs, test logs,
+  Japanese instructions), rendered through its own chat template;
+* routing statistics are collected **per domain** (`agent`, `ja`, `code`, `en`), not pooled, and pruning
+  plans protect each domain's most salient experts in every layer;
+* the quality gate is **agentic**: can the compressed model fix small repos with tools until the tests pass,
+  without malformed tool calls? KL against the original is only the cheap pre-filter.
 
-## Planned tiers for Ergo (estimates)
+## Size ladder for Ergo (estimates)
+
+`furoshiki fit --ladder ...` turns size budgets into recipes, compressing in a fixed order (prune experts to 50% →
+1.75-bit up projections → trim non-expert weights → 1.75-bit everywhere → 1.5-bit). The smallest rung that passes
+the agent gate is the release; a binary search needs about four builds.
+
+| rung | experts / layer | est. size | policy |
+|---|---|---|---|
+| `agent-200gb` | 159 | 200 GB | P0 prune, ~2-bit experts |
+| `agent-150gb` | 122 | 149 GB | P1 + 1.75-bit up |
+| `agent-113gb` | 90 | 112 GB | P2 + trimmed attention/shared |
+| `agent-090gb` | 76 | 89 GB | P3 1.75-bit experts |
+| `agent-064gb` | 53 | 63 GB | P4 extreme (expect failures) |
+
+Full ladder: `recipes/ergo/ladder/`. All rungs keep the same expert count in every layer, so they load in stock llama.cpp.
+
+### Earlier fixed tiers (estimates)
 
 | Tier | Experts kept | File | Target machine | Decode bound @ 90 GB/s* |
 |---|---|---|---|---|
@@ -56,8 +80,9 @@ furoshiki arch ergo-1.0
 # does a recipe fit my machine, and how fast could it possibly decode?
 furoshiki budget recipes/ergo/furoshiki-ja-s.yaml --ram 200 --ctx 65536 --bandwidth 90
 
-# Phase 0: how good is the ORIGINAL Ergo at Japanese? (Bedrock, OpenAI-compatible endpoint)
-export AWS_BEARER_TOKEN_BEDROCK=...
+# Phase 0: how good is the ORIGINAL Ergo as a coding agent? (Bedrock, OpenAI-compatible endpoint)
+read -s AWS_BEARER_TOKEN_BEDROCK && export AWS_BEARER_TOKEN_BEDROCK
+furoshiki agent --profile bedrock-ergo --repeats 3 --out runs/bedrock/agent.json
 furoshiki smoke --profile bedrock-ergo --out runs/bedrock/smoke.json
 
 # later: the same checks against a compressed GGUF behind llama-server
@@ -75,9 +100,9 @@ tools/route-dump/build.sh /path/to/llama.cpp                       # builds furo
 furoshiki-route-dump -m ergo.gguf --domain ja=calib-ja.txt --domain code=calib-code.txt \
     --domain en=calib-en.txt --with-norms --out routes.frst         # per-domain routing statistics
 furoshiki stats-import routes.frst --out stats.npz                  # + cross-domain overlap summary
-furoshiki plan stats.npz --total 8946 --uniform --criterion mass --out plan.json
+furoshiki plan stats.npz --total 5670 --uniform --criterion mass --min-keep 8 --out plan.json   # 90 x 63
 furoshiki prune-gguf ergo-bf16.gguf pruned.gguf --plan plan.json    # bit-exact expert removal
-furoshiki quant-args recipes/ergo/furoshiki-ja-s-uniform.yaml --src pruned.gguf --dst out.gguf \
+furoshiki quant-args recipes/ergo/ladder/agent-113gb.yaml --src pruned.gguf --dst out.gguf \
     --imatrix imatrix-ja.gguf | sh                                  # per-tensor types from the recipe
 ```
 
@@ -107,14 +132,16 @@ calib mix (ja / code / en) ──► routing profiler ──► per-domain REAP 
 | `furoshiki/surgery.py`, `surgery_gguf.py` | Expert removal for safetensors (per-layer counts) and GGUF (uniform) |
 | `furoshiki/quantize.py` | Recipe → llama-quantize `--tensor-type-file` |
 | `furoshiki/calib/` | Domain-tagged calibration + held-out eval text builder |
-| `furoshiki/eval/` | OpenAI-compatible client (Bedrock & local), JA smoke set, MCQ runner, KL wrapper |
+| `furoshiki/eval/` | OpenAI-compatible client (Bedrock & local), **agent eval** (12 held-out repos, tool loop), JA smoke set, MCQ, KL wrapper |
+| `furoshiki/calib/agent_traces.py` | Original model writes + validates tasks, solves them; transcripts → chat-template calibration text |
+| `furoshiki/fit.py` | Size budget → recipe; size ladder |
 | `recipes/ergo/` | Reference recipes (validated sizes) and Furoshiki draft tiers |
 
 ## Roadmap
 
-See [docs/ROADMAP.md](docs/ROADMAP.md). In short: **Phase 0** baseline Japanese quality of the original →
-**Phase 1** where Japanese routes (the first real finding) → **Phase 2** unpruned JA-imatrix quant →
-**Phase 3** JA-aware prune to 200 GB → **Phase 4** hot/cold runtime and upstream contributions.
+See [docs/ROADMAP.md](docs/ROADMAP.md) and the step-by-step [runbook](docs/RUNBOOK.ja.md): baseline the original
+as an agent → collect its own agent transcripts → routing statistics → binary-search the size ladder against the
+agent gate → release the smallest passing rung.
 
 ## Prior art and credits
 

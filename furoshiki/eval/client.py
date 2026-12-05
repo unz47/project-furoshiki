@@ -61,6 +61,15 @@ class ChatResult:
     raw: dict
 
 
+def chat_message(prof: Profile, messages: list[dict], tools: list | None = None, **overrides) -> tuple[dict, dict]:
+    """Like :func:`chat` but returns the raw assistant message (tool calls included) and usage."""
+    if tools:
+        overrides["tools"] = tools
+        overrides.setdefault("tool_choice", "auto")
+    res = chat(prof, messages, **overrides)
+    return res.raw["choices"][0]["message"], res.usage
+
+
 def chat(prof: Profile, messages: list[dict], **overrides) -> ChatResult:
     """POST /chat/completions with the standard library (no SDK dependency)."""
     body = {

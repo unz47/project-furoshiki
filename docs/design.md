@@ -85,3 +85,29 @@ llama.cpp binaries: route-dump → stats → plan (from statistics alone) → pr
 original → imatrix → recipe quantization. It asserts that the planner keeps exactly the reachable
 experts, that the pruned model reproduces the original logits (KL < 1e-5, top-1 agreement 100%),
 and that every tensor ends up with the type the recipe asked for.
+
+## Goal: the smallest model that still works as a coding agent
+
+No size is fixed. `furoshiki fit` maps a size budget to a recipe by compressing in a fixed order that
+puts the best-evidenced, cheapest losses first (REAP-style pruning to 50% before sub-2-bit quantization),
+and `--ladder` emits a series of budgets. Each rung is built (plan → prune-gguf → imatrix → quantize),
+pre-filtered by KL on held-out agent transcripts, and then judged by the agent gate. Binary search over
+the ladder finds the boundary in about log2(rungs) builds.
+
+### Why an agentic gate
+
+Agent use compounds small per-token errors over dozens of steps, and the first thing to break under
+heavy compression is often the tool-call format, not the answer. `furoshiki agent` therefore scores
+by the repository's tests after the episode (not by what the model claims) and reports malformed
+tool calls, unknown tools and replies without a tool call separately, so a failing rung says *how*
+it fails. The 12 built-in tasks are validated by the test suite to fail as shipped and pass with the
+reference fix; they are a held-out gate and never used for calibration.
+
+### Why the original model's own transcripts as calibration
+
+Pruning keeps experts that the calibration traffic uses. The closest match to deployment traffic is
+the original model doing the job: `agent-tasks-gen` has it write small repos with tests and a fix
+(kept only if tests fail before and pass after), `agent --traces` has it solve them, and
+`render-traces` passes the transcripts through the chat template stored in the GGUF so the routing
+statistics see the exact token stream used at inference (tool schemas, tool-call syntax, roles).
+Whole transcripts are held out for the KL pre-filter.

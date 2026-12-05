@@ -1,4 +1,6 @@
 # A compressed GGUF served by llama-server (or a Strata/Maya-style fork).
+# For `furoshiki agent` start the server with --jinja so tool calls are parsed:
+#   llama-server -m model.gguf --jinja -c 32768 --port 8080
 name: local-llamacpp
 base_url: http://127.0.0.1:8080/v1
 api_key_env: ""              # not needed

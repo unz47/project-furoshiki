@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "furoshiki"
-version = "0.1.0"
+version = "0.2.0"
 description = "Language-aware compression for giant Mixture-of-Experts models"
 readme = "README.md"
 license = {text = "MIT"}
@@ -15,7 +15,8 @@ dependencies = ["numpy>=1.24", "pyyaml>=6"]
 calib = ["datasets>=2.18"]
 # prune-gguf needs gguf-py new enough to know Ergo: pip install -e /path/to/llama.cpp/gguf-py
 gguf = ["gguf"]
-dev = ["pytest>=8"]
+agent = ["jinja2>=3.1"]
+dev = ["pytest>=8", "jinja2>=3.1"]
 
 [project.scripts]
 furoshiki = "furoshiki.cli:main"

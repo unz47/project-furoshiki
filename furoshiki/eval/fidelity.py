@@ -49,7 +49,14 @@ def run_kld(
     model: str,
     text_file: str,
     extra: list[str] | None = None,
+    retries: int = 3,
 ) -> dict:
+    """Run llama-perplexity in KL mode and parse its summary.
+
+    llama.cpp writes its log from a background thread and occasionally loses the
+    last lines (the KL summary) at process exit, so a run whose summary is missing
+    is repeated, up to ``retries`` times.
+    """
     cmd = [
         perplexity_bin,
         "-m", model,
@@ -58,11 +65,15 @@ def run_kld(
         "--kl-divergence",
         *(extra or []),
     ]
-    proc = subprocess.run(cmd, capture_output=True, text=True)
-    log = proc.stdout + proc.stderr
-    if proc.returncode != 0:
-        raise RuntimeError(f"llama-perplexity failed ({proc.returncode}):\n{log[-2000:]}")
-    res = parse_kld_output(log)
-    res["model"] = model
-    res["text"] = text_file
-    return res
+    log = ""
+    for _attempt in range(max(1, retries)):
+        proc = subprocess.run(cmd, capture_output=True, text=True)
+        log = proc.stdout + proc.stderr
+        if proc.returncode != 0:
+            raise RuntimeError(f"llama-perplexity failed ({proc.returncode}):\n{log[-2000:]}")
+        res = parse_kld_output(log)
+        if "kld_mean" in res and "top1_agreement_pct" in res:
+            res["model"] = model
+            res["text"] = text_file
+            return res
+    raise RuntimeError(f"llama-perplexity finished but its KL summary was missing after {retries} runs:\n{log[-1500:]}")

@@ -1,5 +1,18 @@
 # Roadmap
 
+**Goal (since v0.2): Ergo as a coding agent, as small as it can be while passing the agent gate.**
+
+## Agent track (v0.2)
+- [x] Agent eval: tool loop (list/read/write/str_replace/run_tests/finish), 12 held-out Japanese-instruction
+      repos validated to fail-then-pass, failure-mode counters, transcripts
+- [x] Agent calibration: original model synthesizes + validates tasks, solves them; transcripts rendered with
+      the GGUF chat template; whole-transcript holdout for KL
+- [x] `fit` / `--ladder`: size budget → recipe, 200 → 55 GB ladder
+- [ ] Baseline the original on Bedrock (`agent --repeats 3`) and fix the gate thresholds
+- [ ] Collect ~300 validated tasks and their transcripts
+- [ ] Route-dump with `agent` domain; compare `--criterion reap` vs `mass` on one rung
+- [ ] Binary-search the ladder; publish the smallest passing rung with its agent/KL table
+
 Each phase ships something useful on its own, so the project is worth following
 even before a 200 GB model exists.
 

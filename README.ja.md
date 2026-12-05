@@ -1,9 +1,11 @@
 # Project Furoshiki 風呂敷
 
-**巨大なMoEモデルを「使う言語」を守ったまま圧縮するツールキット。**
+**巨大なMoEモデルを「実際の使い道」に合わせて圧縮するツールキット。**
 1兆パラメータのモデルを、手元のマシンに持ち帰れるサイズまで包みます。
 
-> 状態: **v0.1.0（プレアルファ）**。ツール一式が、小さなランダム重みのErgoと実際のllama.cppで端から端まで動作します（CI: `e2e`）。
+最初のターゲットは、**Amazon Ergo 1.0 を日本語で指示するコーディングエージェントとして、エージェント評価に合格する範囲でできるだけ小さくすること**です。サイズは先に決めず、合格する最小のモデルを探索します。
+
+> 状態: **v0.2.0（プレアルファ）**。ツール一式が、小さなランダム重みのErgoと実際のllama.cppで端から端まで動作します（CI: `e2e`）。
 > 圧縮済みのErgoはまだ公開していません。「実測」と書いていない数字はすべて見積もりです。
 > 手順書: [docs/RUNBOOK.ja.md](docs/RUNBOOK.ja.md)
 
@@ -19,7 +21,21 @@ Furoshikiは、対象言語を最初から入力として扱います。
 
 最初のターゲットは **Amazon Ergo 1.0**（総1.1T／稼働55B、63 MoE層×256エキスパート）の日本語版で、目標は **RAM約200GBのマシン** で動かすことです。
 
-## Ergo向けの計画ティア（見積もり）
+## サイズのラダー（見積もり）
+
+`furoshiki fit --ladder ...` が目標サイズからレシピを作ります。削る順序は「エキスパート剪定50%まで → upを1.75bit → 非エキスパート縮小 → 全面1.75bit → 1.5bit台」。エージェント評価に合格した最小の段を公開します（二分探索で約4回のビルド）。
+
+| 段 | エキスパート/層 | サイズ | 方針 |
+|---|---|---|---|
+| `agent-200gb` | 159 | 200 GB | P0 剪定＋約2bit |
+| `agent-150gb` | 122 | 149 GB | P1 upを1.75bit |
+| `agent-113gb` | 90 | 112 GB | P2 アテンション等も縮小 |
+| `agent-090gb` | 76 | 89 GB | P3 エキスパート全面1.75bit |
+| `agent-064gb` | 53 | 63 GB | P4 極端（壊れる想定） |
+
+全段は `recipes/ergo/ladder/` にあり、全層同数なので標準のllama.cppで動きます。
+
+### 以前の固定ティア（見積もり）
 
 | ティア | 残すエキスパート | サイズ | 想定マシン | デコード上限 @90GB/s* |
 |---|---|---|---|---|
@@ -43,8 +59,9 @@ pip install -e ".[dev]"
 furoshiki arch ergo-1.0                       # バイトがどこに使われているか
 furoshiki budget recipes/ergo/furoshiki-ja-s.yaml --ram 200 --ctx 65536 --bandwidth 90
 
-# フェーズ0: 元のErgoは日本語でどれくらい使えるか（Bedrock）
-export AWS_BEARER_TOKEN_BEDROCK=...
+# フェーズ0: 元のErgoはエージェントとしてどれくらい使えるか（Bedrock）
+read -s AWS_BEARER_TOKEN_BEDROCK && export AWS_BEARER_TOKEN_BEDROCK
+furoshiki agent --profile bedrock-ergo --repeats 3 --out runs/bedrock/agent.json
 furoshiki smoke --profile bedrock-ergo --out runs/bedrock/smoke.json
 
 # 圧縮版（llama-server）と比較
