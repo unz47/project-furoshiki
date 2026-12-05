@@ -1,0 +1,19 @@
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.venv/
+runs/
+plans/*.json
+data/
+*.gguf
+*.kld
+*.npz
+!tests/fixtures/*.npz
+
+# secrets — never commit
+.env
+.env.*
+*.pem
+*.key
+credentials*
+.aws/

@@ -1,0 +1,14 @@
+name: ergo-bf16 (reference)
+arch: ergo-1.0
+notes: >
+  Original BF16 checkpoint. Published size 2,215.67 GB. Used to validate the size model.
+quant:
+  token_embd: BF16
+  output: BF16
+  attn: BF16
+  dense_ffn: BF16
+  shared_expert: BF16
+  router: BF16
+  norms: BF16
+experts:
+  quant: {up: BF16, down: BF16}

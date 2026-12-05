@@ -1,0 +1,8 @@
+# A compressed GGUF served by llama-server (or a Strata/Maya-style fork).
+name: local-llamacpp
+base_url: http://127.0.0.1:8080/v1
+api_key_env: ""              # not needed
+model: furoshiki
+reasoning_effort: null       # send nothing
+max_tokens: 8192
+temperature: 0.0

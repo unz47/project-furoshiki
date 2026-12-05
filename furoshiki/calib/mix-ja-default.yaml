@@ -1,0 +1,27 @@
+# Default Furoshiki mix: Japanese first, code second (Ergo's core job), English third
+# (tool schemas, identifiers and error messages are English even in Japanese work).
+#
+# Each source is either a Hugging Face dataset (streamed, needs `pip install datasets`)
+# or local files. Verify every source's license before publishing anything derived
+# from it; calibration text itself is never redistributed by this repo.
+seed: 0
+eval_fraction: 0.1          # held out for KL evaluation, never used for calibration
+min_chars: 200
+max_chars: 6000             # truncate long documents
+domains:
+  ja:
+    target_chars: 3000000
+    sources:
+      - {hf: wikimedia/wikipedia, config: 20231101.ja, split: train, field: text, weight: 1.0}
+      # add Japanese chat / instruction / agent traces here, e.g.
+      # - {files: "data/ja-agent/*.jsonl", field: text, weight: 1.0}
+  code:
+    target_chars: 2000000
+    sources:
+      # pick a permissively licensed code corpus you have access to, e.g. a local dump:
+      - {files: "data/code/**/*.py", weight: 1.0}
+      - {files: "data/code/**/*.ts", weight: 1.0}
+  en:
+    target_chars: 1200000
+    sources:
+      - {hf: wikimedia/wikipedia, config: 20231101.en, split: train, field: text, weight: 1.0}

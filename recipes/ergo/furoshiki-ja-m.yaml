@@ -1,0 +1,25 @@
+name: Furoshiki-JA-M (draft)
+arch: ergo-1.0
+notes: >
+  Target: 200 GB RAM + ~32 GB of GPU memory (e.g. two 16 GB cards), or a 256 GB box.
+  Non-expert weights (~21 GB) go to the GPU, which also lifts the decode bound
+  roughly 3x because they are read for every token. Same expert count as the
+  English-calibrated Compact release, but Japanese/code-calibrated.
+quant:
+  token_embd: Q8_0
+  output: Q8_0
+  attn: Q8_0
+  dense_ffn: Q8_0
+  shared_expert: Q4_K
+  router: F32
+  norms: F32
+experts:
+  keep:
+    total: 10600
+    overrides:
+      - {layers: "1-2,62-63", keep: 256}
+  quant:
+    up: IQ2_XXS
+    down: IQ2_XXS
+    overrides:
+      - {layers: "1-4,61-63", up: Q2_K, down: Q2_K}

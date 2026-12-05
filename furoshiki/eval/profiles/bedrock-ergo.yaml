@@ -1,0 +1,12 @@
+# Amazon Ergo on Bedrock (original model, the reference for everything else).
+# Auth: a Bedrock API key in AWS_BEARER_TOKEN_BEDROCK.
+# Ergo is served through Global cross-Region inference only; from Tokyo use
+# region ap-northeast-1 with the global.* profile.
+name: bedrock-ergo
+base_url: https://bedrock-runtime.{region}.amazonaws.com/openai/v1
+region: ap-northeast-1
+api_key_env: AWS_BEARER_TOKEN_BEDROCK
+model: global.amazon.ergo-1.0
+reasoning_effort: low        # "none" is rejected by Bedrock
+max_tokens: 8192             # reasoning consumes part of this; keep >= 8192
+temperature: 0.0

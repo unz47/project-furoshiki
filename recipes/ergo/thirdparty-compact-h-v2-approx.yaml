@@ -1,0 +1,24 @@
+name: Ergo-1.0-Compact H-v2 (third-party, approximated)
+arch: ergo-1.0
+notes: >
+  Approximation of Tomd7/Ergo-1.0-Compact-GGUF (published 207.49 GB) from its
+  model card: 10,552 routed experts kept non-uniformly (we spread them evenly
+  because the per-layer counts are not listed), Q8_0 embeddings/attention/dense,
+  Q4_K shared experts, IQ2_XXS experts with Q2_K down in the end layers.
+  Calibration data undisclosed; Japanese not evaluated. For size validation only.
+quant:
+  token_embd: Q8_0
+  output: Q8_0
+  attn: Q8_0
+  dense_ffn: Q8_0
+  shared_expert: Q4_K
+  router: F32
+  norms: F32
+experts:
+  keep:
+    total: 10552
+  quant:
+    up: IQ2_XXS
+    down: IQ2_XXS
+    overrides:
+      - {layers: "1-4,61-63", down: Q2_K}

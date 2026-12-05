@@ -1,0 +1,21 @@
+name: Furoshiki-JA-HC hot/cold (draft)
+arch: ergo-1.0
+notes: >
+  No pruning. All 256 experts per layer stored on NVMe at ~2.3 bpw; the experts
+  Japanese/code traffic actually hits stay resident in RAM, the rest stream on a
+  cache miss (Strata / llama.cpp --moe-cache-mib style). Highest fidelity, speed
+  depends on hit rate and SSD bandwidth. Resident set is chosen from Phase 1 stats.
+quant:
+  token_embd: Q8_0
+  output: Q8_0
+  attn: Q8_0
+  dense_ffn: Q8_0
+  shared_expert: Q4_K
+  router: F32
+  norms: F32
+experts:
+  quant:
+    up: IQ2_XS
+    down: IQ2_XS
+    overrides:
+      - {layers: "1-4,61-63", up: Q2_K, down: Q2_K}

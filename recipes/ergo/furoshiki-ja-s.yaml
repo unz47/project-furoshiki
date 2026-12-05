@@ -1,0 +1,26 @@
+name: Furoshiki-JA-S (draft)
+arch: ergo-1.0
+notes: >
+  Target: everything resident in 200 GB of system RAM, no GPU required, 64K context.
+  ~44% of routed experts removed in the middle layers, so this tier depends most
+  on Japanese-aware pruning. Layers 1-2 and 62-63 are kept whole.
+  The even spread below is a placeholder: replace `total` with
+  `plan: ../../plans/<run>.json` once routing stats are collected (Phase 1).
+quant:
+  token_embd: Q8_0      # embedding quantization measurably hurts KL; keep high
+  output: Q8_0
+  attn: Q8_0
+  dense_ffn: Q8_0
+  shared_expert: Q4_K   # runs for every token
+  router: F32           # never quantize routing
+  norms: F32
+experts:
+  keep:
+    total: 9000
+    overrides:
+      - {layers: "1-2,62-63", keep: 256}
+  quant:
+    up: IQ2_XXS
+    down: IQ2_XXS
+    overrides:
+      - {layers: "1-4,61-63", up: Q2_K, down: Q2_K}
